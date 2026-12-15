@@ -59,3 +59,16 @@ State lives in `~/.local/share/threads-radar-notoken/radar.db` by default
 ```sh
 python3 -m unittest -v
 ```
+
+## GitHub Pages edition (Actions-powered)
+
+Live dashboard: https://phantomzero-x.github.io/threads-radar-notoken/
+
+Pages only serves static files, so `.github/workflows/pages.yml` does the
+work: every 30 minutes (GitHub cron is best-effort, expect delays) Actions
+imports the previous `data.json` history from the live site, polls Threads
+with `pages.config.json` (watchlist + Google Trends ID discovery), and
+publishes a fresh static dashboard snapshot. A 404 state file means fresh
+start; any other state-fetch failure fails the build instead of wiping
+history. A blocked/empty poll republishes the previous history with the
+status shown. The dashboard and its data are public.

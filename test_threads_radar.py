@@ -78,5 +78,31 @@ class CycleTests(unittest.TestCase):
             self.assertIn("gempa", terms)
 
 
+class PagesTests(unittest.TestCase):
+    def test_state_roundtrip_and_site(self):
+        with tempfile.TemporaryDirectory() as d:
+            con = tr.db_open(os.path.join(d, "a.db"))
+            now = int(time.time())
+            con.execute("INSERT INTO posts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        ("XYZ", "u", "jakarta banjir lagi", "https://x", now,
+                         5, 1, 0, 0, now, now, 5, now))
+            con.execute("INSERT INTO post_keywords VALUES('XYZ','jakarta')")
+            con.execute("INSERT INTO snapshots(ts,keyword,gathered,new_count,"
+                        "engagement,newest_ts,status) VALUES(?,?,?,?,?,?,?)",
+                        (now, "jakarta", 10, 3, 50, now, "ok"))
+            con.commit()
+            out = os.path.join(d, "site")
+            state = tr.write_site(con, out)
+            self.assertEqual(state["total_posts"], 1)
+            self.assertTrue(os.path.exists(os.path.join(out, "index.html")))
+            self.assertIn('fetch("data.json")',
+                          open(os.path.join(out, "index.html")).read())
+            con2 = tr.db_open(os.path.join(d, "b.db"))
+            data = json.load(open(os.path.join(out, "data.json")))
+            self.assertEqual(tr.import_state(con2, data), 1)
+            self.assertEqual(tr.import_state(con2, data), 0)  # idempotent
+            self.assertEqual(tr.dashboard_state(con2)["total_posts"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

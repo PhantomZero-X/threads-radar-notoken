@@ -464,6 +464,85 @@ def serve_dashboard(db_path, host, port):
     ThreadingHTTPServer((host, port), Handler).serve_forever()
 
 
+
+# ------------------------------------------------------------- pages export
+def export_state(con):
+    """Dashboard state + capped history, for GitHub Pages carryover.
+
+    The next Actions run downloads data.json from the live site and imports
+    the history back, so spike baselines survive ephemeral runners without
+    committing a database or spamming commits.
+    """
+    now = int(time.time())
+    state = dashboard_state(con)
+    state["generated_at"] = now
+    state["history"] = {
+        "posts": [dict(r) for r in con.execute(
+            "SELECT * FROM posts WHERE first_seen>? ORDER BY first_seen DESC LIMIT 8000",
+            (now - 14 * 86400,))],
+        "post_keywords": [dict(r) for r in con.execute(
+            "SELECT * FROM post_keywords WHERE code IN "
+            "(SELECT code FROM posts WHERE first_seen>?)", (now - 14 * 86400,))],
+        "snapshots": [dict(r) for r in con.execute(
+            "SELECT * FROM snapshots WHERE ts>? ORDER BY ts", (now - 7 * 86400,))],
+        "alerts": [dict(r) for r in con.execute(
+            "SELECT * FROM alerts WHERE ts>? ORDER BY ts", (now - 7 * 86400,))],
+        "meta": {r["key"]: r["value"] for r in con.execute("SELECT * FROM meta")},
+    }
+    return state
+
+
+def import_state(con, data):
+    hist = (data or {}).get("history")
+    if not isinstance(hist, dict):
+        raise ValueError("state file has no history object")
+    n = 0
+    for r in hist.get("posts", []):
+        cur = con.execute(
+            "INSERT OR IGNORE INTO posts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (r["code"], r.get("username"), r.get("text"), r.get("url"),
+             r.get("taken_at"), r.get("likes", 0), r.get("replies", 0),
+             r.get("reposts", 0), r.get("quotes", 0), r.get("first_seen", 0),
+             r.get("last_seen", 0), r.get("prev_likes", 0), r.get("prev_seen", 0)))
+        n += cur.rowcount
+    for r in hist.get("post_keywords", []):
+        con.execute("INSERT OR IGNORE INTO post_keywords VALUES(?,?)",
+                    (r["code"], r["keyword"]))
+    for r in hist.get("snapshots", []):
+        if not con.execute("SELECT 1 FROM snapshots WHERE ts=? AND keyword=?",
+                           (r["ts"], r["keyword"])).fetchone():
+            con.execute("INSERT INTO snapshots(ts,keyword,gathered,new_count,"
+                        "engagement,newest_ts,status) VALUES(?,?,?,?,?,?,?)",
+                        (r["ts"], r["keyword"], r.get("gathered", 0),
+                         r.get("new_count", 0), r.get("engagement", 0),
+                         r.get("newest_ts", 0), r.get("status", "ok")))
+    for r in hist.get("alerts", []):
+        if not con.execute("SELECT 1 FROM alerts WHERE ts=? AND dedupe_key=?",
+                           (r["ts"], r.get("dedupe_key", ""))).fetchone():
+            con.execute("INSERT INTO alerts(ts,kind,keyword,message,dedupe_key) "
+                        "VALUES(?,?,?,?,?)",
+                        (r["ts"], r.get("kind", ""), r.get("keyword", ""),
+                         r.get("message", ""), r.get("dedupe_key", "")))
+    for k, v in (hist.get("meta") or {}).items():
+        set_meta(con, k, v)
+    con.commit()
+    return n
+
+
+def write_site(con, out_dir):
+    os.makedirs(out_dir, exist_ok=True)
+    state = export_state(con)
+    with open(os.path.join(out_dir, "data.json"), "w") as f:
+        json.dump(state, f, ensure_ascii=False)
+    html = DASH_HTML.replace('fetch("/api/state")', 'fetch("data.json")')
+    html = html.replace("no-token edition",
+                        "no-token edition, updated by GitHub Actions")
+    with open(os.path.join(out_dir, "index.html"), "w") as f:
+        f.write(html)
+    open(os.path.join(out_dir, ".nojekyll"), "w").close()
+    return state
+
+
 # ----------------------------------------------------------------------- cli
 DEFAULTS = {
     "keywords": ["indonesia", "kominfo", "rust", "tauri"],
@@ -494,7 +573,7 @@ def load_cfg(args):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Threads trend radar, no token required")
-    ap.add_argument("command", choices=["once", "watch", "dashboard", "discover"])
+    ap.add_argument("command", choices=["once", "watch", "dashboard", "discover", "pages", "export"])
     ap.add_argument("-c", "--config", default="config.json")
     ap.add_argument("--keywords", help="comma separated, e.g. 'indonesia,#jakarta,rust'")
     ap.add_argument("--db")
@@ -502,6 +581,8 @@ def main(argv=None):
     ap.add_argument("--discover", action="store_true",
                     help="seed watchlist from Google Trends each cycle")
     ap.add_argument("--geo", help="discovery geo, default ID")
+    ap.add_argument("--out", default="site", help="static site output dir (pages/export)")
+    ap.add_argument("--state-url", help="previous data.json URL to import history from (pages)")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8788)
     args = ap.parse_args(argv)
@@ -513,6 +594,32 @@ def main(argv=None):
         return 0
     if args.command == "dashboard":
         serve_dashboard(cfg["db"], args.host, args.port)
+        return 0
+
+
+    if args.command in ("pages", "export"):
+        con = db_open(cfg["db"])
+        if args.command == "pages" and args.state_url:
+            try:
+                raw = fetch(args.state_url, ua=cfg["user_agent"])
+                n = import_state(con, json.loads(raw))
+                log("imported history from live site: %d posts" % n)
+            except urllib.error.HTTPError as e:
+                if e.code != 404:
+                    log("state fetch failed HTTP %d; refusing to publish wiped history" % e.code)
+                    return 3
+                log("no previous state (404): fresh start")
+            except Exception as e:
+                log("state import failed (%s); refusing to publish wiped history" % e)
+                return 3
+        if args.command == "pages":
+            try:
+                run_cycle(con, cfg)
+            except Blocked as e:
+                log("blocked this cycle (%s); publishing previous history" % e)
+        state = write_site(con, args.out)
+        log("site written to %s: %d posts tracked, status %s"
+            % (args.out, state["total_posts"], state["last_status"]))
         return 0
 
     con = db_open(cfg["db"])
