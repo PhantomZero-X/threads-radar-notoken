@@ -95,7 +95,7 @@ class PagesTests(unittest.TestCase):
             state = tr.write_site(con, out)
             self.assertEqual(state["total_posts"], 1)
             self.assertTrue(os.path.exists(os.path.join(out, "index.html")))
-            self.assertIn('fetch("data.json")',
+            self.assertIn('fetch("data.json",',
                           open(os.path.join(out, "index.html")).read())
             con2 = tr.db_open(os.path.join(d, "b.db"))
             data = json.load(open(os.path.join(out, "data.json")))

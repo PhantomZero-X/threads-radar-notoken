@@ -368,48 +368,324 @@ def run_cycle(con, cfg):
 
 
 # ----------------------------------------------------------------- dashboard
-DASH_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+DASH_HTML = """<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Threads Radar (no token)</title><style>
-body{background:#0b0b0f;color:#e8e8ec;font:15px/1.5 system-ui,sans-serif;margin:0;padding:20px}
-h1{font-size:20px;margin:0 0 4px}.sub{color:#9a9aa5;font-size:13px;margin-bottom:18px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
-.card{background:#15151c;border:1px solid #26262f;border-radius:12px;padding:14px}
-.card h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:#9a9aa5;margin:0 0 10px}
-.kw{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #20202a}
-.hot{color:#ff5c5c;font-weight:700}.warm{color:#ffb84d}.ok{color:#7ee787}
-.post{padding:8px 0;border-bottom:1px solid #20202a}.post a{color:#8ab4ff;text-decoration:none}
-.meta{color:#9a9aa5;font-size:12px}.alert{color:#ffb84d;padding:4px 0}
-</style></head><body>
-<h1>Threads Radar <span class="meta">no-token edition</span></h1>
-<div class="sub" id="status">loading...</div>
-<div class="grid">
- <div class="card"><h2>Watchlist heat (latest poll)</h2><div id="kw"></div></div>
- <div class="card"><h2>Rising terms (6h)</h2><div id="rising"></div></div>
- <div class="card"><h2>Alerts</h2><div id="alerts"></div></div>
- <div class="card"><h2>Surging posts (likes/hour)</h2><div id="surging"></div></div>
- <div class="card"><h2>Latest posts seen</h2><div id="posts"></div></div>
-</div><script>
-const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-async function load(){
- const d=await (await fetch("/api/state")).json();
- document.getElementById("status").textContent=
-  "last cycle: "+(d.last_cycle?new Date(d.last_cycle*1000).toLocaleString():"never")+
-  " | status: "+d.last_status+" | posts tracked: "+d.total_posts;
- document.getElementById("kw").innerHTML=d.keywords.map(k=>
-  `<div class="kw"><span>${esc(k.keyword)}</span><span class="${k.new_count>=10?"hot":k.new_count>=4?"warm":"ok"}">`+
-  `${k.new_count} new / ${k.gathered} seen (${esc(k.status)})</span></div>`).join("")||"no polls yet";
- document.getElementById("rising").innerHTML=d.rising.map(r=>
-  `<div class="kw"><span>${esc(r.term)}</span><span class="warm">${r.recent} posts, ${r.ratio}x</span></div>`).join("")||"nothing rising yet (needs history)";
- document.getElementById("alerts").innerHTML=d.alerts.map(a=>
-  `<div class="alert">${esc(a.message)}<div class="meta">${new Date(a.ts*1000).toLocaleString()}</div></div>`).join("")||"no alerts";
- const post=p=>`<div class="post"><a href="${esc(p.url)}" target="_blank" rel="noopener">@${esc(p.username||"?")}</a> ${esc((p.text||"").slice(0,180))}`+
-  `<div class="meta">${p.likes} likes, ${p.replies} replies${p.velocity?`, +${p.velocity}/h`:""}</div></div>`;
- document.getElementById("surging").innerHTML=d.surging.map(post).join("")||"needs two sightings of a post";
- document.getElementById("posts").innerHTML=d.posts.map(post).join("")||"no posts yet";
+<title>Threads Radar — no-token trend tracking</title>
+<meta name="description" content="Threads trend tracking without a Meta token: keyword spikes, rising terms, surging posts.">
+<style>
+:root{
+  --bg:#0a0a0c;--bg2:#101014;--card:#141419;--card2:#1a1a21;--line:#23232c;
+  --text:#f2f2f5;--muted:#9c9ca8;--faint:#6b6b78;--accent:#fff;--on-accent:#000;
+  --hot:#ff4d5e;--warm:#ffb84d;--ok:#3ddc84;--link:#7ab8ff;--chip:#1e1e26;
+  --shadow:0 10px 30px rgba(0,0,0,.35);--radius:16px;
 }
-load();setInterval(load,30000);
-</script></body></html>"""
+html[data-theme="light"]{
+  --bg:#f4f4f6;--bg2:#ececf0;--card:#fff;--card2:#f7f7fa;--line:#e2e2ea;
+  --text:#111116;--muted:#5c5c6a;--faint:#8a8a98;--accent:#111116;--on-accent:#fff;
+  --link:#0b63ce;--chip:#eeeef3;--shadow:0 10px 30px rgba(20,20,40,.08);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:radial-gradient(900px 420px at 80% -10%,rgba(255,77,94,.10),transparent 60%),radial-gradient(800px 400px at 0% -10%,rgba(122,184,255,.10),transparent 60%),var(--bg);color:var(--text);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--link);text-decoration:none}
+a:hover{text-decoration:underline}
+button{font:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--link);outline-offset:2px;border-radius:6px}
+.wrap{max-width:1180px;margin:0 auto;padding:0 18px 56px}
+.topbar{position:sticky;top:0;z-index:20;backdrop-filter:blur(14px);background:color-mix(in srgb,var(--bg) 82%,transparent);border-bottom:1px solid var(--line)}
+.topbar-in{max-width:1180px;margin:0 auto;padding:12px 18px;display:flex;align-items:center;gap:12px}
+.logo{width:38px;height:38px;border-radius:11px;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;flex:none}
+.logo svg{width:22px;height:22px}
+.brand{min-width:0}
+.brand b{font-size:16px;letter-spacing:-.01em;display:block;line-height:1.15}
+.brand span{font-size:12px;color:var(--muted);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.spacer{flex:1}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:12.5px;font-weight:600;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--faint);flex:none}
+.dot.ok{background:var(--ok);box-shadow:0 0 0 4px color-mix(in srgb,var(--ok) 18%,transparent)}
+.dot.bad{background:var(--hot);box-shadow:0 0 0 4px color-mix(in srgb,var(--hot) 18%,transparent)}
+.iconbtn{width:38px;height:38px;border-radius:11px;border:1px solid var(--line);background:var(--card);color:var(--text);display:grid;place-items:center;flex:none}
+.iconbtn:hover{background:var(--card2)}
+.iconbtn svg{width:18px;height:18px}
+.iconbtn.spin svg{animation:rot .8s linear infinite}
+@keyframes rot{to{transform:rotate(360deg)}}
+.hero{padding:34px 0 20px}
+.hero h1{margin:0;font-size:clamp(28px,4.6vw,44px);line-height:1.08;letter-spacing:-.03em;max-width:720px}
+.hero p{margin:10px 0 0;color:var(--muted);max-width:640px;font-size:15.5px}
+.updated{margin-top:14px;font-size:13px;color:var(--faint)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:8px 0 18px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow)}
+.stat .n{font-size:28px;font-weight:800;letter-spacing:-.03em;line-height:1}
+.stat .l{margin-top:6px;font-size:12.5px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+.stat .s{font-size:12.5px;color:var(--faint);margin-top:2px}
+.layout{display:grid;grid-template-columns:370px minmax(0,1fr);gap:14px;align-items:start}
+.col{display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
+.card-h{padding:15px 16px 11px;display:flex;align-items:baseline;gap:8px}
+.card-h h2{margin:0;font-size:14px;letter-spacing:.02em}
+.card-h span{font-size:12px;color:var(--faint)}
+.card-b{padding:0 16px 14px}
+.kw{width:100%;text-align:left;background:none;border:0;color:var(--text);padding:10px 8px;border-radius:12px;display:block}
+.kw:hover{background:var(--card2)}
+.kw.active{background:var(--card2);box-shadow:inset 0 0 0 1px var(--line)}
+.kw-top{display:flex;align-items:center;gap:8px}
+.kw-name{font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kw-num{margin-left:auto;font-size:12.5px;color:var(--muted);white-space:nowrap}
+.kw-num b{color:var(--text);font-size:14px}
+.badge{font-size:10.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;padding:2px 7px;border-radius:999px;flex:none}
+.badge.ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,transparent)}
+.badge.empty{color:var(--warm);background:color-mix(in srgb,var(--warm) 14%,transparent)}
+.badge.err{color:var(--hot);background:color-mix(in srgb,var(--hot) 14%,transparent)}
+.bar{height:6px;border-radius:99px;background:var(--chip);margin-top:8px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--warm),var(--hot));transition:width .6s ease}
+.kw-sub{font-size:12px;color:var(--faint);margin-top:5px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line);background:var(--chip);color:var(--text);border-radius:999px;padding:6px 11px;font-size:13px;font-weight:600}
+.chip b{color:var(--hot)}
+button.chip:hover{border-color:var(--faint)}
+button.chip.active{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.alert{display:flex;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.alert:first-child{border-top:0;padding-top:2px}
+.alert .ic{color:var(--warm);flex:none;margin-top:1px}
+.alert p{margin:0;font-size:13.5px}
+.alert time{font-size:12px;color:var(--faint)}
+.empty{color:var(--muted);font-size:13.5px;padding:6px 0 4px}
+.empty b{color:var(--text);display:block;font-size:14px;margin-bottom:2px}
+.feed-tools{padding:0 16px 12px;display:grid;gap:10px}
+.tabs{display:flex;background:var(--chip);border-radius:12px;padding:4px;gap:4px}
+.tabs button{flex:1;border:0;background:transparent;color:var(--muted);font-weight:700;font-size:13.5px;padding:8px;border-radius:9px}
+.tabs button.active{background:var(--card);color:var(--text);box-shadow:0 2px 8px rgba(0,0,0,.18)}
+.search{position:relative}
+.search svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--faint)}
+.search input{width:100%;padding:11px 12px 11px 36px;border-radius:12px;border:1px solid var(--line);background:var(--bg2);color:var(--text);font:inherit;font-size:14px}
+.search input::placeholder{color:var(--faint)}
+.post{display:flex;gap:12px;padding:15px 16px;border-top:1px solid var(--line)}
+.post:hover{background:var(--card2)}
+.avatar{width:40px;height:40px;border-radius:50%;flex:none;display:grid;place-items:center;font-weight:800;color:#fff;font-size:15px;text-transform:uppercase}
+.post-main{min-width:0;flex:1}
+.post-head{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap}
+.post-head a{color:var(--text);font-weight:700}
+.post-head time{color:var(--faint);font-size:12.5px}
+.vel{margin-left:auto;color:var(--hot);font-weight:800;font-size:12.5px;white-space:nowrap}
+.post-text{margin:3px 0 0;overflow-wrap:anywhere;white-space:pre-wrap}
+.post-meta{display:flex;align-items:center;gap:16px;margin-top:9px;color:var(--muted);font-size:13px;flex-wrap:wrap}
+.post-meta span{display:inline-flex;align-items:center;gap:5px}
+.post-meta svg{width:15px;height:15px}
+.tags{display:inline-flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+.tag{font-size:11.5px;font-weight:700;color:var(--muted);background:var(--chip);border-radius:999px;padding:2px 8px}
+.banner{display:none;margin:0 0 14px;padding:13px 15px;border-radius:14px;border:1px solid color-mix(in srgb,var(--hot) 45%,transparent);background:color-mix(in srgb,var(--hot) 10%,transparent);font-size:14px}
+.banner.show{display:block}
+.skel{border-radius:12px;background:linear-gradient(100deg,var(--chip) 40%,var(--card2) 50%,var(--chip) 60%);background-size:200% 100%;animation:sh 1.2s infinite;height:64px;margin:10px 16px}
+@keyframes sh{to{background-position:-200% 0}}
+footer{margin-top:22px;color:var(--faint);font-size:12.5px;text-align:center}
+@media(max-width:900px){
+  .layout{grid-template-columns:1fr}
+  .stats{grid-template-columns:repeat(2,1fr)}
+  .brand span{display:none}
+}
+@media(max-width:480px){
+  .wrap{padding:0 12px 44px}
+  .topbar-in{padding:10px 12px}
+  .pill .pill-t{display:none}
+  .hero{padding:24px 0 14px}
+  .stat{padding:13px}.stat .n{font-size:23px}
+  .post{padding:13px 12px;gap:10px}
+  .avatar{width:34px;height:34px;font-size:13px}
+  .tags{margin-left:0}
+}
+</style>
+</head>
+<body>
+<header class="topbar"><div class="topbar-in">
+  <div class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/><path d="M12 12 19 5"/><path d="M5.6 18.4a9 9 0 1 1 12.8 0"/><path d="M8.5 15.5a5 5 0 1 1 7 0"/></svg></div>
+  <div class="brand"><b>Threads Radar</b><span>no-token trend tracking</span></div>
+  <div class="spacer"></div>
+  <span class="pill" id="statusPill"><span class="dot" id="statusDot"></span><span class="pill-t" id="statusText">loading</span></span>
+  <button class="iconbtn" id="refreshBtn" title="Refresh data" aria-label="Refresh data"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.3"/><path d="M21 3v6h-6"/></svg></button>
+  <button class="iconbtn" id="themeBtn" title="Toggle theme" aria-label="Toggle theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"/></svg></button>
+</div></header>
+
+<main class="wrap">
+  <section class="hero">
+    <h1>What's moving on Threads, without a Meta token.</h1>
+    <p>Public search and tag pages, polled on a schedule. Keyword spikes, rising terms and surging posts — computed from what anyone can see.</p>
+    <div class="updated" id="updated">Loading the latest poll…</div>
+  </section>
+
+  <div class="banner" id="banner" role="alert"></div>
+
+  <section class="stats" aria-label="Summary">
+    <div class="stat"><div class="n" id="stPosts">–</div><div class="l">Posts tracked</div><div class="s">in current history</div></div>
+    <div class="stat"><div class="n" id="stNew">–</div><div class="l">New last poll</div><div class="s" id="stNewSub">across watchlist</div></div>
+    <div class="stat"><div class="n" id="stEng">–</div><div class="l">Engagement seen</div><div class="s">likes + replies + reposts</div></div>
+    <div class="stat"><div class="n" id="stKw">–</div><div class="l">Keywords live</div><div class="s" id="stKwSub">returning posts</div></div>
+  </section>
+
+  <div class="layout">
+    <div class="col">
+      <section class="card">
+        <div class="card-h"><h2>Watchlist heat</h2><span>latest poll · tap to filter feed</span></div>
+        <div class="card-b" id="kw"><div class="skel"></div><div class="skel"></div></div>
+      </section>
+      <section class="card">
+        <div class="card-h"><h2>Rising terms</h2><span>last 6h vs baseline</span></div>
+        <div class="card-b" id="rising"></div>
+      </section>
+      <section class="card">
+        <div class="card-h"><h2>Alerts</h2><span>spikes &amp; rising terms</span></div>
+        <div class="card-b" id="alerts"></div>
+      </section>
+    </div>
+
+    <section class="card" aria-label="Post feed">
+      <div class="card-h"><h2 id="feedTitle">Latest posts</h2><span id="feedCount"></span></div>
+      <div class="feed-tools">
+        <div class="tabs" role="tablist">
+          <button id="tabLatest" class="active" role="tab">Latest</button>
+          <button id="tabSurging" role="tab">Surging</button>
+        </div>
+        <div class="search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="search" type="search" placeholder="Filter by text or @username…" aria-label="Filter posts">
+        </div>
+        <div class="chips" id="filterChips"></div>
+      </div>
+      <div id="posts"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
+    </section>
+  </div>
+
+  <footer>Public posts only · bounded sample per keyword, no archive · refreshes with every poll cycle</footer>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt=n=>new Intl.NumberFormat("en",{notation:"compact",maximumFractionDigits:1}).format(n||0);
+const ago=ts=>{if(!ts)return"";const s=Math.max(0,Date.now()/1000-ts);
+  if(s<60)return"just now";if(s<3600)return Math.floor(s/60)+"m ago";
+  if(s<86400)return Math.floor(s/3600)+"h ago";return Math.floor(s/86400)+"d ago";};
+const hue=s=>{let h=0;for(const c of String(s||"?"))h=(h*31+c.charCodeAt(0))%360;return h;};
+let DATA=null,tab="latest",filterKw="",query="";
+
+const ICON={
+ heart:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20.7C6.4 17 3 13.6 3 9.9 3 7.2 5 5 7.6 5c1.7 0 3.4.9 4.4 2.4C13 5.9 14.7 5 16.4 5 19 5 21 7.2 21 9.9c0 3.7-3.4 7.1-9 10.8Z"/></svg>',
+ reply:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-8 8H4l2.3-2.9A8 8 0 1 1 21 12Z"/></svg>',
+ repost:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>',
+ alert:'<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 10v4M12 17.5v.5"/></svg>'
+};
+
+function postCard(p){
+  const u=p.username||"?";
+  const tags=(p.keywords||[]).map(k=>`<span class="tag">${esc(k)}</span>`).join("");
+  return `<article class="post">
+    <div class="avatar" style="background:hsl(${hue(u)} 55% 42%)" aria-hidden="true">${esc(u[0]||"?")}</div>
+    <div class="post-main">
+      <div class="post-head">
+        <a href="${esc(p.url)}" target="_blank" rel="noopener">@${esc(u)}</a>
+        <time title="${p.taken_at?new Date(p.taken_at*1000).toLocaleString():""}">${ago(p.taken_at)}</time>
+        ${p.velocity?`<span class="vel">+${fmt(p.velocity)} likes/h</span>`:""}
+      </div>
+      <p class="post-text">${esc((p.text||"").slice(0,500))||'<span style="color:var(--faint)">(media post, no caption)</span>'}</p>
+      <div class="post-meta">
+        <span>${ICON.heart}${fmt(p.likes)}</span>
+        <span>${ICON.reply}${fmt(p.replies)}</span>
+        <span>${ICON.repost}${fmt(p.reposts)}</span>
+        ${tags?`<span class="tags">${tags}</span>`:""}
+      </div>
+    </div></article>`;
+}
+
+function renderFeed(){
+  if(!DATA)return;
+  let list=tab==="surging"?DATA.surging:DATA.posts;
+  if(filterKw)list=list.filter(p=>(p.keywords||[]).includes(filterKw));
+  if(query){const q=query.toLowerCase();
+    list=list.filter(p=>((p.text||"")+" @"+(p.username||"")).toLowerCase().includes(q));}
+  $("feedTitle").textContent=tab==="surging"?"Surging posts":"Latest posts";
+  $("feedCount").textContent=list.length?list.length+" shown":"";
+  $("posts").innerHTML=list.map(postCard).join("")||
+    `<div class="card-b"><div class="empty"><b>${tab==="surging"?"Nothing surging yet":"No posts match"}</b>${
+      tab==="surging"?"Velocity needs the same post seen in two polls. Give it a cycle or two."
+      :"Try clearing the search or keyword filter."}</div></div>`;
+  $("filterChips").innerHTML=filterKw?
+    `<button class="chip active" id="clearKw">${esc(filterKw)} ✕</button>`:"";
+  const c=$("clearKw");if(c)c.onclick=()=>{filterKw="";renderAll();};
+}
+
+function renderAll(){
+  const d=DATA;if(!d)return;
+  const ok=d.last_status==="ok";
+  $("statusDot").className="dot "+(ok?"ok":"bad");
+  $("statusText").textContent=ok?"live":d.last_status;
+  $("updated").textContent=d.last_cycle?
+    `Last poll ${ago(d.last_cycle)} · ${new Date(d.last_cycle*1000).toLocaleString()} · status ${d.last_status}`
+    :"No poll has run yet.";
+  const kws=d.keywords||[];
+  $("stPosts").textContent=fmt(d.total_posts);
+  $("stNew").textContent=fmt(kws.reduce((a,k)=>a+(k.new_count||0),0));
+  $("stEng").textContent=fmt(kws.reduce((a,k)=>a+(k.engagement||0),0));
+  const live=kws.filter(k=>k.status==="ok").length;
+  $("stKw").textContent=live+"/"+kws.length;
+  $("stKwSub").textContent=kws.length-live?`${kws.length-live} empty/blocked this cycle`:"all returning posts";
+
+  const maxNew=Math.max(1,...kws.map(k=>k.new_count||0));
+  $("kw").innerHTML=kws.map(k=>`
+    <button class="kw ${filterKw===k.keyword?"active":""}" data-kw="${esc(k.keyword)}" aria-pressed="${filterKw===k.keyword}">
+      <span class="kw-top"><span class="kw-name">${esc(k.keyword)}</span>
+      <span class="badge ${k.status==="ok"?"ok":k.status==="empty"?"empty":"err"}">${esc(k.status)}</span>
+      <span class="kw-num"><b>${k.new_count}</b> new · ${k.gathered} seen</span></span>
+      <span class="bar"><i style="width:${Math.round(100*(k.new_count||0)/maxNew)}%"></i></span>
+      <span class="kw-sub">${fmt(k.engagement)} engagement in sample</span>
+    </button>`).join("")||`<div class="empty"><b>No polls yet</b>Run a cycle and the watchlist shows up here.</div>`;
+  document.querySelectorAll(".kw").forEach(el=>el.onclick=()=>{
+    filterKw=filterKw===el.dataset.kw?"":el.dataset.kw;renderAll();});
+
+  $("rising").innerHTML=(d.rising||[]).length?
+    `<div class="chips">${d.rising.map(r=>
+      `<span class="chip">${esc(r.term)} <b>${r.ratio}×</b> · ${r.recent}</span>`).join("")}</div>`
+    :`<div class="empty"><b>Nothing rising yet</b>Needs a few hours of history before ratios mean anything.</div>`;
+
+  $("alerts").innerHTML=(d.alerts||[]).length?d.alerts.map(a=>`
+    <div class="alert"><span class="ic">${ICON.alert}</span>
+    <div><p>${esc(a.message)}</p><time>${ago(a.ts)} · ${new Date(a.ts*1000).toLocaleString()}</time></div></div>`).join("")
+    :`<div class="empty"><b>No alerts</b>Spikes fire when a keyword beats its own baseline hard enough.</div>`;
+
+  renderFeed();
+}
+
+async function load(manual){
+  const btn=$("refreshBtn");btn.classList.add("spin");
+  try{
+    const r=await fetch("/api/state",{cache:"no-store"});
+    if(!r.ok)throw new Error("HTTP "+r.status);
+    DATA=await r.json();
+    $("banner").className="banner";$("banner").textContent="";
+    renderAll();
+  }catch(e){
+    $("banner").className="banner show";
+    $("banner").textContent="Could not load radar data ("+e.message+"). "+
+      (DATA?"Showing the last good snapshot.":"Check the poller / deployment, then refresh.");
+    $("statusDot").className="dot bad";$("statusText").textContent="offline";
+  }finally{btn.classList.remove("spin");}
+}
+
+$("refreshBtn").onclick=()=>load(true);
+$("search").addEventListener("input",e=>{query=e.target.value.trim();renderFeed();});
+$("tabLatest").onclick=()=>{tab="latest";$("tabLatest").classList.add("active");$("tabSurging").classList.remove("active");renderFeed();};
+$("tabSurging").onclick=()=>{tab="surging";$("tabSurging").classList.add("active");$("tabLatest").classList.remove("active");renderFeed();};
+const savedTheme=localStorage.getItem("radar-theme");
+if(savedTheme)document.documentElement.dataset.theme=savedTheme;
+$("themeBtn").onclick=()=>{
+  const t=document.documentElement.dataset.theme==="dark"?"light":"dark";
+  document.documentElement.dataset.theme=t;localStorage.setItem("radar-theme",t);};
+load();setInterval(load,60000);
+</script>
+</body>
+</html>
+"""
 
 
 def dashboard_state(con):
@@ -425,6 +701,13 @@ def dashboard_state(con):
         d["velocity"] = round((d["likes"] - d["prev_likes"]) * 3600.0
                                / max(d["last_seen"] - d["prev_seen"], 1), 1)
         surging.append(d)
+    kw_map = {}
+    for r in con.execute("SELECT code, keyword FROM post_keywords"):
+        kw_map.setdefault(r["code"], []).append(r["keyword"])
+    posts = [dict(r) for r in con.execute(
+        "SELECT * FROM posts ORDER BY first_seen DESC, taken_at DESC LIMIT 60")]
+    for d in posts + surging:
+        d["keywords"] = sorted(kw_map.get(d["code"], []))
     return {
         "last_cycle": int(meta.get("last_cycle", 0) or 0),
         "last_status": meta.get("last_status", "never ran"),
@@ -434,8 +717,7 @@ def dashboard_state(con):
         "alerts": [dict(r) for r in con.execute(
             "SELECT * FROM alerts ORDER BY ts DESC LIMIT 20")],
         "surging": surging,
-        "posts": [dict(r) for r in con.execute(
-            "SELECT * FROM posts ORDER BY first_seen DESC, taken_at DESC LIMIT 25")],
+        "posts": posts,
     }
 
 
@@ -534,9 +816,9 @@ def write_site(con, out_dir):
     state = export_state(con)
     with open(os.path.join(out_dir, "data.json"), "w") as f:
         json.dump(state, f, ensure_ascii=False)
-    html = DASH_HTML.replace('fetch("/api/state")', 'fetch("data.json")')
-    html = html.replace("no-token edition",
-                        "no-token edition, updated by GitHub Actions")
+    html = DASH_HTML.replace('fetch("/api/state",', 'fetch("data.json",')
+    html = html.replace("no-token trend tracking",
+                        "no-token trend tracking · updated by GitHub Actions")
     with open(os.path.join(out_dir, "index.html"), "w") as f:
         f.write(html)
     open(os.path.join(out_dir, ".nojekyll"), "w").close()
