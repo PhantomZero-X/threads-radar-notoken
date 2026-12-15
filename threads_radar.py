@@ -439,9 +439,9 @@ button{font:inherit;cursor:pointer}
 .badge.ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,transparent)}
 .badge.empty{color:var(--warm);background:color-mix(in srgb,var(--warm) 14%,transparent)}
 .badge.err{color:var(--hot);background:color-mix(in srgb,var(--hot) 14%,transparent)}
-.bar{height:6px;border-radius:99px;background:var(--chip);margin-top:8px;overflow:hidden}
+.bar{display:block;height:6px;border-radius:99px;background:var(--chip);margin-top:8px;overflow:hidden}
 .bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--warm),var(--hot));transition:width .6s ease}
-.kw-sub{font-size:12px;color:var(--faint);margin-top:5px}
+.kw-sub{display:block;font-size:12px;color:var(--faint);margin-top:5px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{border:1px solid var(--line);background:var(--chip);color:var(--text);border-radius:999px;padding:6px 11px;font-size:13px;font-weight:600}
 .chip b{color:var(--hot)}
@@ -470,7 +470,7 @@ button.chip.active{background:var(--accent);color:var(--on-accent);border-color:
 .post-head a{color:var(--text);font-weight:700}
 .post-head time{color:var(--faint);font-size:12.5px}
 .vel{margin-left:auto;color:var(--hot);font-weight:800;font-size:12.5px;white-space:nowrap}
-.post-text{margin:3px 0 0;overflow-wrap:anywhere;white-space:pre-wrap}
+.post-text{margin:3px 0 0;overflow-wrap:anywhere;white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:8;-webkit-box-orient:vertical;overflow:hidden}
 .post-meta{display:flex;align-items:center;gap:16px;margin-top:9px;color:var(--muted);font-size:13px;flex-wrap:wrap}
 .post-meta span{display:inline-flex;align-items:center;gap:5px}
 .post-meta svg{width:15px;height:15px}
