@@ -33,6 +33,21 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(out[0]["replies"], 3)
         self.assertTrue(out[0]["url"].endswith("/@someone/post/ABC123"))
 
+    def test_extracts_media(self):
+        post = dict(POST, media_type=8, carousel_media=[
+            {"image_versions2": {"candidates": [
+                {"url": "https://cdn/small.jpg", "width": 320, "height": 320},
+                {"url": "https://cdn/big.jpg", "width": 1440, "height": 1440}]}},
+            {"image_versions2": {"candidates": [
+                {"url": "https://cdn/poster.jpg", "width": 640, "height": 640}]},
+             "video_versions": [{"url": "https://cdn/v.mp4", "width": 720, "height": 720}]},
+        ])
+        out = tr.parse_posts(page_with([post]))
+        media = out[0]["media"]
+        self.assertEqual([m["kind"] for m in media], ["image", "video"])
+        self.assertEqual(media[0]["url"], "https://cdn/big.jpg")
+        self.assertEqual(media[1]["poster"], "https://cdn/poster.jpg")
+
     def test_empty_shell_gives_nothing(self):
         self.assertEqual(tr.parse_posts("<html>Log in</html>"), [])
 

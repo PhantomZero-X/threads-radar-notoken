@@ -133,6 +133,47 @@ def _walk(node, posts, depth=0):
             _walk(v, posts, depth + 1)
 
 
+
+def _pick(cands, target=1080):
+    """Pick a sane CDN candidate: smallest >= target width, else largest."""
+    cands = [c for c in (cands or []) if isinstance(c, dict) and c.get("url")]
+    if not cands:
+        return None
+    big = [c for c in cands if (c.get("width") or 0) >= target]
+    return min(big, key=lambda c: c["width"]) if big else max(
+        cands, key=lambda c: c.get("width") or 0)
+
+
+def extract_media(node):
+    """Photos/videos from a raw post node. CDN URLs are signed and expire,
+    so they are refreshed every time the post is seen again."""
+    items = []
+
+    def add_one(n):
+        img = _pick((n.get("image_versions2") or {}).get("candidates"))
+        vid = _pick(n.get("video_versions"), target=720)
+        if vid:
+            items.append({"kind": "video", "url": vid["url"],
+                          "poster": img["url"] if img else None,
+                          "width": vid.get("width"), "height": vid.get("height")})
+        elif img:
+            items.append({"kind": "image", "url": img["url"], "poster": None,
+                          "width": img.get("width"), "height": img.get("height")})
+
+    carousel = node.get("carousel_media") or []
+    if carousel:
+        for child in carousel[:4]:
+            if isinstance(child, dict):
+                add_one(child)
+    else:
+        add_one(node)
+    seen, out = set(), []
+    for m in items:
+        if m["url"] not in seen:
+            seen.add(m["url"]); out.append(m)
+    return out[:4]
+
+
 def parse_posts(page_html):
     """Extract normalized post dicts from a public Threads page."""
     posts = {}
@@ -158,6 +199,7 @@ def parse_posts(page_html):
             "replies": info.get("direct_reply_count") or 0,
             "reposts": info.get("repost_count") or 0,
             "quotes": info.get("quote_count") or 0,
+            "media": extract_media(p),
         })
     out.sort(key=lambda x: x["taken_at"] or 0, reverse=True)
     return out
@@ -218,6 +260,9 @@ CREATE TABLE IF NOT EXISTS posts(
   prev_likes INTEGER, prev_seen INTEGER);
 CREATE TABLE IF NOT EXISTS post_keywords(
   code TEXT, keyword TEXT, PRIMARY KEY(code, keyword));
+CREATE TABLE IF NOT EXISTS post_media(
+  code TEXT, idx INTEGER, kind TEXT, url TEXT, poster TEXT,
+  width INTEGER, height INTEGER, PRIMARY KEY(code, idx));
 CREATE TABLE IF NOT EXISTS snapshots(
   id INTEGER PRIMARY KEY, ts INTEGER, keyword TEXT, gathered INTEGER,
   new_count INTEGER, engagement INTEGER, newest_ts INTEGER, status TEXT);
@@ -334,6 +379,12 @@ def run_cycle(con, cfg):
                     "likes=?, replies=?, reposts=?, quotes=?, last_seen=? WHERE code=?",
                     (p["likes"], p["replies"], p["reposts"], p["quotes"], now, p["code"]))
             con.execute("INSERT OR IGNORE INTO post_keywords VALUES(?,?)", (p["code"], kw))
+            if p.get("media"):
+                con.execute("DELETE FROM post_media WHERE code=?", (p["code"],))
+                for i, m in enumerate(p["media"]):
+                    con.execute("INSERT INTO post_media VALUES(?,?,?,?,?,?,?)",
+                                (p["code"], i, m["kind"], m["url"], m.get("poster"),
+                                 m.get("width"), m.get("height")))
 
         engagement = sum(p["likes"] + p["replies"] + p["reposts"] for p in posts)
         newest = max([p["taken_at"] or 0 for p in posts], default=0)
@@ -476,6 +527,16 @@ button.chip.active{background:var(--accent);color:var(--on-accent);border-color:
 .post-meta svg{width:15px;height:15px}
 .tags{display:inline-flex;gap:6px;flex-wrap:wrap;margin-left:auto}
 .tag{font-size:11.5px;font-weight:700;color:var(--muted);background:var(--chip);border-radius:999px;padding:2px 8px}
+.media{display:grid;gap:6px;margin-top:11px;border-radius:14px;overflow:hidden}
+.media.n1{grid-template-columns:1fr}
+.media.n2,.media.n3,.media.n4{grid-template-columns:1fr 1fr}
+.media a{display:block;background:var(--chip)}
+.media img,.media video{width:100%;height:100%;max-height:440px;object-fit:cover;display:block}
+.media.n2 img,.media.n3 img,.media.n4 img,.media.n2 video,.media.n3 video,.media.n4 video{aspect-ratio:1/1;max-height:none}
+.media.n3 a:first-child{grid-row:span 2}
+.media.n3 a:first-child img,.media.n3 a:first-child video{aspect-ratio:auto;height:100%}
+.loadmore{display:block;width:calc(100% - 32px);margin:14px 16px 16px;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card2);color:var(--text);font-weight:700}
+.loadmore:hover{border-color:var(--faint)}
 .banner{display:none;margin:0 0 14px;padding:13px 15px;border-radius:14px;border:1px solid color-mix(in srgb,var(--hot) 45%,transparent);background:color-mix(in srgb,var(--hot) 10%,transparent);font-size:14px}
 .banner.show{display:block}
 .skel{border-radius:12px;background:linear-gradient(100deg,var(--chip) 40%,var(--card2) 50%,var(--chip) 60%);background-size:200% 100%;animation:sh 1.2s infinite;height:64px;margin:10px 16px}
@@ -568,7 +629,7 @@ const ago=ts=>{if(!ts)return"";const s=Math.max(0,Date.now()/1000-ts);
   if(s<60)return"just now";if(s<3600)return Math.floor(s/60)+"m ago";
   if(s<86400)return Math.floor(s/3600)+"h ago";return Math.floor(s/86400)+"d ago";};
 const hue=s=>{let h=0;for(const c of String(s||"?"))h=(h*31+c.charCodeAt(0))%360;return h;};
-let DATA=null,tab="latest",filterKw="",query="";
+let DATA=null,tab="latest",filterKw="",query="",shown=30;
 
 const ICON={
  heart:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20.7C6.4 17 3 13.6 3 9.9 3 7.2 5 5 7.6 5c1.7 0 3.4.9 4.4 2.4C13 5.9 14.7 5 16.4 5 19 5 21 7.2 21 9.9c0 3.7-3.4 7.1-9 10.8Z"/></svg>',
@@ -576,6 +637,15 @@ const ICON={
  repost:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>',
  alert:'<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 10v4M12 17.5v.5"/></svg>'
 };
+
+
+function mediaGrid(p){
+  const ms=p.media||[];if(!ms.length)return"";
+  const cell=m=>m.kind==="video"
+    ?`<a href="${esc(p.url)}" target="_blank" rel="noopener"><video controls preload="none" playsinline ${m.poster?`poster="${esc(m.poster)}"`:""} src="${esc(m.url)}"></video></a>`
+    :`<a href="${esc(p.url)}" target="_blank" rel="noopener"><img loading="lazy" alt="Photo from @${esc(p.username||"")}" src="${esc(m.url)}" onerror="this.closest('a').remove()"></a>`;
+  return `<div class="media n${Math.min(ms.length,4)}">${ms.map(cell).join("")}</div>`;
+}
 
 function postCard(p){
   const u=p.username||"?";
@@ -589,6 +659,7 @@ function postCard(p){
         ${p.velocity?`<span class="vel">+${fmt(p.velocity)} likes/h</span>`:""}
       </div>
       <p class="post-text">${esc((p.text||"").slice(0,500))||'<span style="color:var(--faint)">(media post, no caption)</span>'}</p>
+      ${mediaGrid(p)}
       <div class="post-meta">
         <span>${ICON.heart}${fmt(p.likes)}</span>
         <span>${ICON.reply}${fmt(p.replies)}</span>
@@ -605,14 +676,16 @@ function renderFeed(){
   if(query){const q=query.toLowerCase();
     list=list.filter(p=>((p.text||"")+" @"+(p.username||"")).toLowerCase().includes(q));}
   $("feedTitle").textContent=tab==="surging"?"Surging posts":"Latest posts";
-  $("feedCount").textContent=list.length?list.length+" shown":"";
-  $("posts").innerHTML=list.map(postCard).join("")||
+  $("feedCount").textContent=list.length?Math.min(shown,list.length)+" of "+list.length+" shown":"";
+  $("posts").innerHTML=list.slice(0,shown).map(postCard).join("")+
+    (list.length>shown?`<button class="loadmore" id="loadMore">Load more posts (${list.length-shown} remaining)</button>`:"")||
     `<div class="card-b"><div class="empty"><b>${tab==="surging"?"Nothing surging yet":"No posts match"}</b>${
       tab==="surging"?"Velocity needs the same post seen in two polls. Give it a cycle or two."
       :"Try clearing the search or keyword filter."}</div></div>`;
   $("filterChips").innerHTML=filterKw?
     `<button class="chip active" id="clearKw">${esc(filterKw)} ✕</button>`:"";
-  const c=$("clearKw");if(c)c.onclick=()=>{filterKw="";renderAll();};
+  const c=$("clearKw");if(c)c.onclick=()=>{filterKw="";shown=30;renderAll();};
+  const lm=$("loadMore");if(lm)lm.onclick=()=>{shown+=30;renderFeed();};
 }
 
 function renderAll(){
@@ -641,7 +714,7 @@ function renderAll(){
       <span class="kw-sub">${fmt(k.engagement)} engagement in sample</span>
     </button>`).join("")||`<div class="empty"><b>No polls yet</b>Run a cycle and the watchlist shows up here.</div>`;
   document.querySelectorAll(".kw").forEach(el=>el.onclick=()=>{
-    filterKw=filterKw===el.dataset.kw?"":el.dataset.kw;renderAll();});
+    filterKw=filterKw===el.dataset.kw?"":el.dataset.kw;shown=30;renderAll();});
 
   $("rising").innerHTML=(d.rising||[]).length?
     `<div class="chips">${d.rising.map(r=>
@@ -673,9 +746,9 @@ async function load(manual){
 }
 
 $("refreshBtn").onclick=()=>load(true);
-$("search").addEventListener("input",e=>{query=e.target.value.trim();renderFeed();});
-$("tabLatest").onclick=()=>{tab="latest";$("tabLatest").classList.add("active");$("tabSurging").classList.remove("active");renderFeed();};
-$("tabSurging").onclick=()=>{tab="surging";$("tabSurging").classList.add("active");$("tabLatest").classList.remove("active");renderFeed();};
+$("search").addEventListener("input",e=>{query=e.target.value.trim();shown=30;renderFeed();});
+$("tabLatest").onclick=()=>{tab="latest";shown=30;$("tabLatest").classList.add("active");$("tabSurging").classList.remove("active");renderFeed();};
+$("tabSurging").onclick=()=>{tab="surging";shown=30;$("tabSurging").classList.add("active");$("tabLatest").classList.remove("active");renderFeed();};
 const savedTheme=localStorage.getItem("radar-theme");
 if(savedTheme)document.documentElement.dataset.theme=savedTheme;
 $("themeBtn").onclick=()=>{
@@ -704,10 +777,16 @@ def dashboard_state(con):
     kw_map = {}
     for r in con.execute("SELECT code, keyword FROM post_keywords"):
         kw_map.setdefault(r["code"], []).append(r["keyword"])
+    media_map = {}
+    for r in con.execute("SELECT * FROM post_media ORDER BY code, idx"):
+        media_map.setdefault(r["code"], []).append(
+            {"kind": r["kind"], "url": r["url"], "poster": r["poster"],
+             "width": r["width"], "height": r["height"]})
     posts = [dict(r) for r in con.execute(
-        "SELECT * FROM posts ORDER BY first_seen DESC, taken_at DESC LIMIT 60")]
+        "SELECT * FROM posts ORDER BY first_seen DESC, taken_at DESC LIMIT 150")]
     for d in posts + surging:
         d["keywords"] = sorted(kw_map.get(d["code"], []))
+        d["media"] = media_map.get(d["code"], [])
     return {
         "last_cycle": int(meta.get("last_cycle", 0) or 0),
         "last_status": meta.get("last_status", "never ran"),
@@ -765,6 +844,9 @@ def export_state(con):
         "post_keywords": [dict(r) for r in con.execute(
             "SELECT * FROM post_keywords WHERE code IN "
             "(SELECT code FROM posts WHERE first_seen>?)", (now - 14 * 86400,))],
+        "post_media": [dict(r) for r in con.execute(
+            "SELECT * FROM post_media WHERE code IN "
+            "(SELECT code FROM posts WHERE first_seen>?)", (now - 14 * 86400,))],
         "snapshots": [dict(r) for r in con.execute(
             "SELECT * FROM snapshots WHERE ts>? ORDER BY ts", (now - 7 * 86400,))],
         "alerts": [dict(r) for r in con.execute(
@@ -790,6 +872,10 @@ def import_state(con, data):
     for r in hist.get("post_keywords", []):
         con.execute("INSERT OR IGNORE INTO post_keywords VALUES(?,?)",
                     (r["code"], r["keyword"]))
+    for r in hist.get("post_media", []):
+        con.execute("INSERT OR REPLACE INTO post_media VALUES(?,?,?,?,?,?,?)",
+                    (r["code"], r.get("idx", 0), r.get("kind", "image"),
+                     r["url"], r.get("poster"), r.get("width"), r.get("height")))
     for r in hist.get("snapshots", []):
         if not con.execute("SELECT 1 FROM snapshots WHERE ts=? AND keyword=?",
                            (r["ts"], r["keyword"])).fetchone():
