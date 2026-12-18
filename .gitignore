@@ -3,3 +3,5 @@ config.json
 __pycache__/
 *.pyc
 site/
+web/node_modules/
+web/.next/

@@ -72,3 +72,13 @@ publishes a fresh static dashboard snapshot. A 404 state file means fresh
 start; any other state-fetch failure fails the build instead of wiping
 history. A blocked/empty poll republishes the previous history with the
 status shown. The dashboard and its data are public.
+
+## SSR frontend (Vercel)
+
+`web/` is a Next.js app that server-renders the dashboard per request
+(`force-dynamic`), fetching the poller's published `data.json` server-side
+(history stripped before it reaches the browser). SEO: dynamic metadata,
+canonical/OG/Twitter, JSON-LD, `sitemap.xml`, `robots.txt`, OG image.
+Deploy on Vercel with root directory `web`; set `NEXT_PUBLIC_SITE_URL` to the
+assigned production domain. The GitHub Actions poller + Pages data feed stay
+as the data layer.
