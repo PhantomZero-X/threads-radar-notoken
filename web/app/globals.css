@@ -80,7 +80,7 @@ aside{display:grid;gap:14px;position:sticky;top:calc(var(--topbar) + 14px);min-w
 
 /* feed */
 .feed{padding:0;overflow:hidden}
-.feed-head{position:sticky;top:var(--topbar);z-index:10;display:flex;gap:10px;align-items:center;
+.feed-head{display:flex;gap:10px;align-items:center;
   padding:12px 16px;background:color-mix(in srgb,var(--surface) 88%,transparent);
   backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
 .tabs{display:flex;background:var(--chip);border-radius:999px;padding:3px;flex:none}
