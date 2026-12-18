@@ -117,9 +117,7 @@ export default function Dashboard({ initial }: { initial: RadarState }) {
       <main className="wrap">
         <section className="hero">
           <h1>Trending on Threads, no token required.</h1>
-          <p>Keyword spikes, rising terms and surging posts from public Threads pages —
-            Indonesia watchlist plus Google Trends discovery, polled every 30 minutes,
-            server-rendered on every visit.</p>
+          <p>Keyword spikes, rising terms and surging posts from public Threads pages. Polled every 30 minutes, server-rendered on every visit.</p>
           <p className="muted">Last poll {data.last_cycle ? new Date(data.last_cycle * 1000).toLocaleString() : "—"}</p>
         </section>
         {error ? <div className="banner" role="alert">{error}</div> : null}
@@ -136,10 +134,10 @@ export default function Dashboard({ initial }: { initial: RadarState }) {
               {data.keywords.map((k) => (
                 <button key={k.keyword} className={`kw ${filterKw === k.keyword ? "active" : ""}`}
                   onClick={() => { setFilterKw(filterKw === k.keyword ? "" : k.keyword); setShown(30); }}>
-                  <span className="kw-top"><span className="kw-name">{k.keyword}</span>
+                  <span className="kw-top"><span className="kw-name" title={k.keyword}>{k.keyword}</span>
                     <span className={`badge ${k.status}`}>{k.status}</span></span>
                   <span className="kw-sub">{k.new_count} new · {k.gathered} seen · {fmt(k.engagement)} engagement</span>
-                  <span className="bar"><span style={{ width: `${Math.round((k.new_count / maxNew) * 100)}%` }} /></span>
+                  <span className="bar"><span style={{ width: `${k.status === "ok" ? Math.round((k.new_count / maxNew) * 100) : 0}%` }} /></span>
                 </button>
               ))}
               {!data.keywords.length ? <p className="muted">No poll data yet.</p> : null}
