@@ -6,7 +6,7 @@ import type { RadarState } from "./types";
 export const DATA_URL = process.env.RADAR_DATA_URL ||
   "https://phantomzero-x.github.io/threads-radar-notoken/data.json";
 export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ||
-  "https://threads-radar.vercel.app").replace(/\/$/, "");
+  "https://threads-radar-jet.vercel.app").replace(/\/$/, "");
 
 const EMPTY: RadarState = { last_cycle: 0, last_status: "unavailable", total_posts: 0,
   keywords: [], rising: [], alerts: [], surging: [], posts: [] };
