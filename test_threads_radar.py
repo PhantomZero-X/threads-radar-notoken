@@ -110,8 +110,17 @@ class PagesTests(unittest.TestCase):
             state = tr.write_site(con, out)
             self.assertEqual(state["total_posts"], 1)
             self.assertTrue(os.path.exists(os.path.join(out, "index.html")))
-            self.assertIn('fetch("data.json",',
-                          open(os.path.join(out, "index.html")).read())
+            page = open(os.path.join(out, "index.html")).read()
+            self.assertIn('fetch("data.json",', page)
+            # SEO + prerender: real content baked into HTML, canonical, JSON-LD
+            self.assertIn("jakarta banjir lagi", page)
+            self.assertIn('rel="canonical"', page)
+            self.assertIn("application/ld+json", page)
+            self.assertIn('id="snapshot"', page)
+            for name in ("sitemap.xml", "robots.txt", "favicon.svg"):
+                self.assertTrue(os.path.exists(os.path.join(out, name)), name)
+            self.assertIn("threads-radar-notoken/sitemap.xml",
+                          open(os.path.join(out, "robots.txt")).read())
             con2 = tr.db_open(os.path.join(d, "b.db"))
             data = json.load(open(os.path.join(out, "data.json")))
             self.assertEqual(tr.import_state(con2, data), 1)

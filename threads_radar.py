@@ -425,13 +425,25 @@ DASH_HTML = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Threads Radar — no-token trend tracking</title>
-<meta name="description" content="Threads trend tracking without a Meta token: keyword spikes, rising terms, surging posts.">
+<meta name="description" content="Threads Radar tracks trending keywords, rising terms and surging posts on Threads in near real time — no Meta token, no login. Indonesia-focused watchlist plus Google Trends discovery, updated every 30 minutes.">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta name="theme-color" content="#0a0a0c">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Threads Radar">
+<meta property="og:title" content="Threads Radar — trending on Threads, no token required">
+<meta property="og:description" content="Keyword spikes, rising terms and surging posts from public Threads pages. Updated every 30 minutes.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Threads Radar — trending on Threads, no token required">
+<meta name="twitter:description" content="Keyword spikes, rising terms and surging posts from public Threads pages. Updated every 30 minutes.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://scontent.cdninstagram.com" crossorigin>
+<!--SEO_HEAD-->
 <style>
 :root{
   --bg:#0a0a0c;--bg2:#101014;--card:#141419;--card2:#1a1a21;--line:#23232c;
   --text:#f2f2f5;--muted:#9c9ca8;--faint:#6b6b78;--accent:#fff;--on-accent:#000;
   --hot:#ff4d5e;--warm:#ffb84d;--ok:#3ddc84;--link:#7ab8ff;--chip:#1e1e26;
-  --shadow:0 10px 30px rgba(0,0,0,.35);--radius:16px;
+  --shadow:0 1px 2px rgba(0,0,0,.25);--radius:18px;
 }
 html[data-theme="light"]{
   --bg:#f4f4f6;--bg2:#ececf0;--card:#fff;--card2:#f7f7fa;--line:#e2e2ea;
@@ -440,7 +452,7 @@ html[data-theme="light"]{
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{margin:0;background:radial-gradient(900px 420px at 80% -10%,rgba(255,77,94,.10),transparent 60%),radial-gradient(800px 400px at 0% -10%,rgba(122,184,255,.10),transparent 60%),var(--bg);color:var(--text);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
 a{color:var(--link);text-decoration:none}
 a:hover{text-decoration:underline}
 button{font:inherit;cursor:pointer}
@@ -463,8 +475,8 @@ button{font:inherit;cursor:pointer}
 .iconbtn svg{width:18px;height:18px}
 .iconbtn.spin svg{animation:rot .8s linear infinite}
 @keyframes rot{to{transform:rotate(360deg)}}
-.hero{padding:34px 0 20px}
-.hero h1{margin:0;font-size:clamp(28px,4.6vw,44px);line-height:1.08;letter-spacing:-.03em;max-width:720px}
+.hero{padding:30px 0 18px;max-width:760px}
+.hero h1{margin:0;font-size:clamp(27px,4.2vw,40px);line-height:1.08;letter-spacing:-.03em;max-width:720px}
 .hero p{margin:10px 0 0;color:var(--muted);max-width:640px;font-size:15.5px}
 .updated{margin-top:14px;font-size:13px;color:var(--faint)}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:8px 0 18px}
@@ -541,6 +553,12 @@ button.chip.active{background:var(--accent);color:var(--on-accent);border-color:
 .banner.show{display:block}
 .skel{border-radius:12px;background:linear-gradient(100deg,var(--chip) 40%,var(--card2) 50%,var(--chip) 60%);background-size:200% 100%;animation:sh 1.2s infinite;height:64px;margin:10px 16px}
 @keyframes sh{to{background-position:-200% 0}}
+.snapshot{margin:0 0 18px}
+.snapshot h2{font-size:17px;margin:0 0 8px;letter-spacing:-.01em}
+.snapshot p{color:var(--muted);margin:0 0 12px}
+.snapshot ul{margin:0;padding-left:18px;color:var(--muted)}
+.snapshot li{margin:7px 0}
+.snapshot img{max-width:220px;border-radius:10px;display:block;margin-top:6px}
 footer{margin-top:22px;color:var(--faint);font-size:12.5px;text-align:center}
 @media(max-width:900px){
   .layout{grid-template-columns:1fr}
@@ -577,6 +595,7 @@ footer{margin-top:22px;color:var(--faint);font-size:12.5px;text-align:center}
   </section>
 
   <div class="banner" id="banner" role="alert"></div>
+  <!--PRERENDER-->
 
   <section class="stats" aria-label="Summary">
     <div class="stat"><div class="n" id="stPosts">–</div><div class="l">Posts tracked</div><div class="s">in current history</div></div>
@@ -734,7 +753,7 @@ async function load(manual){
   try{
     const r=await fetch("/api/state",{cache:"no-store"});
     if(!r.ok)throw new Error("HTTP "+r.status);
-    DATA=await r.json();
+    DATA=await r.json();const snap=document.getElementById("snapshot");if(snap)snap.remove();
     $("banner").className="banner";$("banner").textContent="";
     renderAll();
   }catch(e){
@@ -763,9 +782,12 @@ load();setInterval(load,60000);
 
 def dashboard_state(con):
     meta = {r["key"]: r["value"] for r in con.execute("SELECT * FROM meta")}
+    last_cycle = int(meta.get("last_cycle", 0) or 0)
     keywords = [dict(r) for r in con.execute(
         "SELECT s.* FROM snapshots s JOIN (SELECT keyword, MAX(ts) m FROM snapshots "
-        "GROUP BY keyword) x ON s.keyword=x.keyword AND s.ts=x.m ORDER BY s.new_count DESC")]
+        "GROUP BY keyword) x ON s.keyword=x.keyword AND s.ts=x.m "
+        "WHERE s.ts >= ? ORDER BY s.new_count DESC",
+        ((last_cycle - 3600) if last_cycle else 0,))]
     surging = []
     for r in con.execute(
             "SELECT * FROM posts WHERE last_seen>prev_seen AND likes>prev_likes "
@@ -788,7 +810,7 @@ def dashboard_state(con):
         d["keywords"] = sorted(kw_map.get(d["code"], []))
         d["media"] = media_map.get(d["code"], [])
     return {
-        "last_cycle": int(meta.get("last_cycle", 0) or 0),
+        "last_cycle": last_cycle,
         "last_status": meta.get("last_status", "never ran"),
         "total_posts": con.execute("SELECT COUNT(*) c FROM posts").fetchone()["c"],
         "keywords": keywords,
@@ -897,6 +919,105 @@ def import_state(con, data):
     return n
 
 
+
+SITE_URL = "https://phantomzero-x.github.io/threads-radar-notoken/"
+FAVICON_SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+               '<rect width="64" height="64" rx="14" fill="#0a0a0c"/>'
+               '<circle cx="32" cy="32" r="5" fill="#fff"/>'
+               '<path d="M32 32 50 14" stroke="#fff" stroke-width="5" stroke-linecap="round"/>'
+               '<path d="M14 50a24 24 0 1 1 36 0" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>')
+
+
+def _esc(x):
+    return html_mod.escape(str(x or ""), quote=True)
+
+
+def prerender_html(state):
+    """Build-time rendered snapshot (SSG): real content in the HTML itself,
+    so crawlers and no-JS visitors see the data. JS removes it after load
+    and takes over with the interactive dashboard. GitHub Pages cannot do
+    true per-request SSR; this is the static equivalent, rebuilt each poll."""
+    kws = state.get("keywords", [])[:10]
+    posts = state.get("posts", [])[:20]
+    rising = state.get("rising", [])[:10]
+    updated = ""
+    if state.get("last_cycle"):
+        updated = time.strftime("%Y-%m-%d %H:%M UTC",
+                                time.gmtime(state["last_cycle"]))
+    kw_items = "".join(
+        "<li><strong>%s</strong> — %d new posts, %d seen, %s engagement (%s)</li>"
+        % (_esc(k["keyword"]), k.get("new_count", 0), k.get("gathered", 0),
+           f"{k.get('engagement', 0):,}", _esc(k.get("status", "")))
+        for k in kws)
+    rising_txt = ", ".join("%s (%sx)" % (_esc(r["term"]), r["ratio"])
+                           for r in rising)
+    post_items = []
+    for post in posts:
+        img = ""
+        for m in post.get("media", []):
+            if m.get("kind") == "image" or m.get("poster"):
+                src = m["url"] if m.get("kind") == "image" else m["poster"]
+                img = ('<img loading="lazy" alt="Photo from @%s on Threads" src="%s">'
+                       % (_esc(post.get("username")), _esc(src)))
+                break
+        when = ""
+        if post.get("taken_at"):
+            iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(post["taken_at"]))
+            when = ' <time datetime="%s">%s</time>' % (iso, iso[:10])
+        post_items.append(
+            '<li><article><a href="%s" rel="noopener">@%s</a>%s'
+            "<p>%s</p>%s<p>%s likes · %s replies · %s reposts</p></article></li>"
+            % (_esc(post.get("url")), _esc(post.get("username")), when,
+               _esc((post.get("text") or "")[:300]), img,
+               f"{post.get('likes', 0):,}", f"{post.get('replies', 0):,}",
+               f"{post.get('reposts', 0):,}"))
+    return (
+        '<section class="card snapshot" id="snapshot" aria-label="Latest snapshot">'
+        '<div class="card-b" style="padding-top:16px">'
+        "<h2>Trending on Threads right now</h2>"
+        "<p>%s posts tracked · last poll %s · status %s. "
+        "Watchlist: Indonesia, Kominfo, Jakarta plus Google Trends discovery.</p>"
+        % (f"{state.get('total_posts', 0):,}", _esc(updated),
+           _esc(state.get("last_status", "")))
+        + ("<p><strong>Rising terms:</strong> %s</p>" % rising_txt if rising_txt else "")
+        + "<h2>Watchlist heat</h2><ul>%s</ul>" % kw_items
+        + "<h2>Latest posts</h2><ul>%s</ul>" % "".join(post_items)
+        + "</div></section>")
+
+
+def seo_head(state):
+    top_kw = ", ".join(k["keyword"] for k in state.get("keywords", [])[:6])
+    desc = ("Trending on Threads now: %s. Keyword spikes, rising terms and "
+            "surging posts, updated every 30 minutes. No Meta token required."
+            % top_kw) if top_kw else "Threads trend tracking without a Meta token."
+    ld = {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "Threads Radar",
+        "url": SITE_URL,
+        "description": desc,
+        "inLanguage": ["en", "id"],
+    }
+    items = {
+        "@context": "https://schema.org",
+        "@type": "ItemList",
+        "name": "Latest trending Threads posts",
+        "itemListElement": [
+            {"@type": "ListItem", "position": i + 1, "url": post.get("url"),
+             "name": (post.get("text") or "")[:110]}
+            for i, post in enumerate(state.get("posts", [])[:10])],
+    }
+    return (
+        '<link rel="canonical" href="%s">'
+        '<meta property="og:url" content="%s">'
+        '<meta name="description" content="%s">'
+        '<script type="application/ld+json">%s</script>'
+        '<script type="application/ld+json">%s</script>'
+        % (SITE_URL, SITE_URL, _esc(desc),
+           json.dumps(ld, ensure_ascii=False).replace("</", "<" + chr(92) + "/"),
+           json.dumps(items, ensure_ascii=False).replace("</", "<" + chr(92) + "/")))
+
+
 def write_site(con, out_dir):
     os.makedirs(out_dir, exist_ok=True)
     state = export_state(con)
@@ -905,10 +1026,24 @@ def write_site(con, out_dir):
     html = DASH_HTML.replace('fetch("/api/state",', 'fetch("data.json",')
     html = html.replace("no-token trend tracking",
                         "no-token trend tracking · updated by GitHub Actions")
+    html = html.replace("<!--SEO_HEAD-->", seo_head(state))
+    html = html.replace("<!--PRERENDER-->", prerender_html(state))
     with open(os.path.join(out_dir, "index.html"), "w") as f:
         f.write(html)
+    lastmod = time.strftime("%Y-%m-%d", time.gmtime(state.get("generated_at") or time.time()))
+    with open(os.path.join(out_dir, "sitemap.xml"), "w") as f:
+        f.write('<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+                "<url><loc>%s</loc><lastmod>%s</lastmod>"
+                "<changefreq>hourly</changefreq><priority>1.0</priority></url>\n"
+                "</urlset>\n" % (SITE_URL, lastmod))
+    with open(os.path.join(out_dir, "robots.txt"), "w") as f:
+        f.write("User-agent: *\nAllow: /\nSitemap: %ssitemap.xml\n" % SITE_URL)
+    with open(os.path.join(out_dir, "favicon.svg"), "w") as f:
+        f.write(FAVICON_SVG)
     open(os.path.join(out_dir, ".nojekyll"), "w").close()
     return state
+
 
 
 # ----------------------------------------------------------------------- cli
